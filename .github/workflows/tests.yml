@@ -79,6 +79,18 @@ jobs:
           claude plugin marketplace add $env:GITHUB_WORKSPACE
           claude plugin install outlook@outlook-classic-mcp
           claude plugin list
+          # Newer CLIs skip the health check ("Not checked (folder not
+          # trusted)") until the folder's trust dialog was accepted, which
+          # can't happen headless: record the acceptance in ~/.claude.json.
+          # The path is written in both slash styles to match the CLI's key.
+          $cfgPath = Join-Path $HOME ".claude.json"
+          $cfg = if (Test-Path $cfgPath) { Get-Content $cfgPath -Raw | ConvertFrom-Json -AsHashtable } else { @{} }
+          if (-not $cfg.ContainsKey("projects")) { $cfg["projects"] = @{} }
+          foreach ($dir in @($env:GITHUB_WORKSPACE, $env:GITHUB_WORKSPACE.Replace("\", "/"))) {
+            if (-not $cfg["projects"].ContainsKey($dir)) { $cfg["projects"][$dir] = @{} }
+            $cfg["projects"][$dir]["hasTrustDialogAccepted"] = $true
+          }
+          $cfg | ConvertTo-Json -Depth 32 | Set-Content $cfgPath -Encoding utf8
           $out = claude mcp list 2>&1 | Out-String
           Write-Output $out
           if ($out -notmatch "plugin:outlook:outlook.*Connected") { throw "plugin MCP server did not connect" }
