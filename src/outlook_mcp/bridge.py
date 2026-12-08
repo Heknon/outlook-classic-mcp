@@ -74,8 +74,36 @@ def _find_outlook_exe() -> str | None:
     return None
 
 
+def _outlook_running() -> bool:
+    """True if an OUTLOOK.EXE process already exists for this session.
+
+    Running OUTLOOK.EXE while Outlook is already up doesn't fail: it opens
+    another main window. So never launch it when a process is there, even
+    if COM didn't answer yet (profile still loading, busy syncing, or a
+    modal dialog) — waiting is the right move then, not a second window.
+    Errs on "not running" if the check itself can't be done.
+    """
+    try:
+        out = subprocess.run(  # noqa: S603, S607 - fixed system command
+            ["tasklist", "/FI", "IMAGENAME eq OUTLOOK.EXE", "/NH", "/FO", "CSV"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return '"outlook.exe"' in out.lower()
+
+
 def _launch_outlook() -> bool:
-    """Spawn OUTLOOK.EXE detached from this process. Returns True if started."""
+    """Spawn OUTLOOK.EXE detached from this process. Returns True if started.
+
+    Does nothing if Outlook is already running (see ``_outlook_running``).
+    """
+    if _outlook_running():
+        logger.info("OUTLOOK.EXE is already running — waiting for it instead of launching another window")
+        return False
     path = _find_outlook_exe()
     if not path:
         logger.warning("Could not locate OUTLOOK.EXE in registry App Paths")
